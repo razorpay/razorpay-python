@@ -176,6 +176,10 @@ class Client:
         
         # If retry is not enabled, set max attempts to 1
         max_attempts = self.max_retries if self.retry_enabled else 1
+
+        # Always perform the initial request when retries are set to zero.
+        if max_attempts == 0:
+            max_attempts = 1
         
         for attempt in range(max_attempts):
             try:
