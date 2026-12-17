@@ -111,6 +111,27 @@ class TestClientValidator(ClientTestCase):
             parameters)
 
     @responses.activate
+    def test_subscription_signature_ignores_params_secret(self):
+        # Subscription equivalent of the payment-link test: a 'secret' injected
+        # into the callback params must not be used as the HMAC key.
+        import hmac
+        import hashlib
+        attacker_secret = 'attacker_chosen_secret'
+        msg = 'pay_IDZNwZZFtnjyym|sub_ID6MOhgkcoHj9I'
+        forged = hmac.new(attacker_secret.encode(), msg.encode(),
+                          hashlib.sha256).hexdigest()
+        parameters = {
+            'razorpay_subscription_id': 'sub_ID6MOhgkcoHj9I',
+            'razorpay_payment_id': 'pay_IDZNwZZFtnjyym',
+            'razorpay_signature': forged,
+            'secret': attacker_secret,
+        }
+        self.assertRaises(
+            SignatureVerificationError,
+            self.client.utility.verify_subscription_payment_signature,
+            parameters)
+
+    @responses.activate
     def test_payment_link_signature_unsigned_fails_closed(self):
         # A callback missing the signed fields must raise (fail closed), not
         # return False, so an unsigned callback cannot be treated as valid.
@@ -118,3 +139,23 @@ class TestClientValidator(ClientTestCase):
             SignatureVerificationError,
             self.client.utility.verify_payment_link_signature,
             {'razorpay_signature': 'whatever'})
+
+    @responses.activate
+    def test_payment_link_signature_missing_field_raises_verification_error(self):
+        # Every signed field is required; a payload missing one (here
+        # razorpay_signature / payment_link_id) must raise
+        # SignatureVerificationError, not a raw KeyError.
+        base = {
+            'razorpay_payment_id': 'pay_IH3d0ara9bSsjQ',
+            'payment_link_id': 'plink_IH3cNucfVEgV68',
+            'payment_link_reference_id': 'TSsd1989',
+            'payment_link_status': 'paid',
+            'razorpay_signature': 'sig',
+        }
+        for missing in ('razorpay_signature', 'payment_link_id'):
+            params = dict(base)
+            del params[missing]
+            self.assertRaises(
+                SignatureVerificationError,
+                self.client.utility.verify_payment_link_signature,
+                params)
