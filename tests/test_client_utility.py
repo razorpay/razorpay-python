@@ -1,5 +1,6 @@
 import responses
 
+import razorpay
 from .helpers import mock_file, ClientTestCase
 from razorpay.errors import SignatureVerificationError
 
@@ -159,3 +160,31 @@ class TestClientValidator(ClientTestCase):
                 SignatureVerificationError,
                 self.client.utility.verify_payment_link_signature,
                 params)
+
+    @responses.activate
+    def test_webhook_signature_empty_secret_fails_closed(self):
+        # An empty/None webhook secret (e.g. a webhook configured without a
+        # secret) must fail closed rather than verify against a publicly-known
+        # empty HMAC key.
+        body = '{"event":"payment.captured"}'
+        for secret in ('', None):
+            self.assertRaises(
+                SignatureVerificationError,
+                self.client.utility.verify_webhook_signature,
+                body, 'any_signature', secret)
+
+    @responses.activate
+    def test_payment_signature_empty_secret_fails_closed(self):
+        # If the SDK was set up with an empty key secret, verification must
+        # fail closed instead of accepting a signature forged with the empty
+        # key.
+        client = razorpay.Client(auth=('key_id', ''))
+        parameters = {
+            'razorpay_order_id': 'fake_order_id',
+            'razorpay_payment_id': 'fake_payment_id',
+            'razorpay_signature': 'b2335e3b0801106b84a7faff035df56ecffde06918c9ddd1f0fafbb37a51cc89',
+        }
+        self.assertRaises(
+            SignatureVerificationError,
+            client.utility.verify_payment_signature,
+            parameters)

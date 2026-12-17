@@ -73,6 +73,13 @@ class Utility(object):
         return self.verify_signature(body, signature, secret)
 
     def verify_signature(self, body, signature, key):
+        # Fail closed on a missing/empty secret. An empty HMAC key is public
+        # knowledge, so verifying against it would let an attacker forge a
+        # signature for any payload (fail-open). Reject before computing it.
+        if key is None or str(key) == '':
+            raise SignatureVerificationError(
+                'Signature verification secret must not be empty')
+
         if sys.version_info[0] == 3:  # pragma: no cover
             key = bytes(key, 'utf-8')
             body = bytes(body, 'utf-8')
