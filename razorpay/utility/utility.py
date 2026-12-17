@@ -16,8 +16,8 @@ class Utility(object):
         razorpay_signature = str(parameters['razorpay_signature'])
        
         msg = "{}|{}".format(order_id, payment_id)
-        
-        secret = str(self.client.auth[1])
+
+        secret = self.client.auth[1]
 
         return self.verify_signature(msg, razorpay_signature, secret)
 
@@ -41,14 +41,16 @@ class Utility(object):
                 'Payment Link Signature Verification Failed')
           
         msg = "{}|{}|{}|{}".format(payment_link_id, payment_link_reference_id, payment_link_status, payment_id)
-        
+
         # Always use the merchant's configured API secret as the HMAC key.
         # The key must never be sourced from `parameters`, which is the
         # attacker-controlled callback payload: a caller-supplied `secret`
         # there would let an attacker choose the key and forge a signature.
-        secret = str(self.client.auth[1])
+        # Pass it raw (not str()) so verify_signature can reject a None/empty
+        # secret before it is stringified into a forgeable "None" key.
+        secret = self.client.auth[1]
 
-        return self.verify_signature(msg, razorpay_signature, secret)    
+        return self.verify_signature(msg, razorpay_signature, secret)
     
     def verify_subscription_payment_signature(self, parameters):
         """
@@ -65,7 +67,9 @@ class Utility(object):
         # The key must never be sourced from `parameters`, which is the
         # attacker-controlled callback payload: a caller-supplied `secret`
         # there would let an attacker choose the key and forge a signature.
-        secret = str(self.client.auth[1])
+        # Pass it raw (not str()) so verify_signature can reject a None/empty
+        # secret before it is stringified into a forgeable "None" key.
+        secret = self.client.auth[1]
 
         return self.verify_signature(msg, razorpay_signature, secret)
     
@@ -76,9 +80,14 @@ class Utility(object):
         # Fail closed on a missing/empty secret. An empty HMAC key is public
         # knowledge, so verifying against it would let an attacker forge a
         # signature for any payload (fail-open). Reject before computing it.
+        # The check runs on the raw key: a None secret must be rejected here,
+        # not stringified into the forgeable literal key "None".
         if key is None or str(key) == '':
             raise SignatureVerificationError(
                 'Signature verification secret must not be empty')
+
+        # Safe to coerce now that None/empty are ruled out.
+        key = str(key)
 
         if sys.version_info[0] == 3:  # pragma: no cover
             key = bytes(key, 'utf-8')

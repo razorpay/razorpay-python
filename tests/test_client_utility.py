@@ -1,8 +1,17 @@
+import hashlib
+import hmac
+
 import responses
 
 import razorpay
 from .helpers import mock_file, ClientTestCase
 from razorpay.errors import SignatureVerificationError
+
+
+def _hmac(key, msg):
+    """HMAC-SHA256 hexdigest, the way the SDK signs/verifies."""
+    return hmac.new(key.encode('utf-8'), msg.encode('utf-8'),
+                    hashlib.sha256).hexdigest()
 
 
 class TestClientValidator(ClientTestCase):
@@ -163,28 +172,63 @@ class TestClientValidator(ClientTestCase):
 
     @responses.activate
     def test_webhook_signature_empty_secret_fails_closed(self):
-        # An empty/None webhook secret (e.g. a webhook configured without a
-        # secret) must fail closed rather than verify against a publicly-known
-        # empty HMAC key.
+        # A webhook configured without a secret leads callers to pass an empty
+        # secret. The signature below is what an attacker forges with the
+        # publicly-known empty key -- without the guard it would be accepted,
+        # so this test fails if the guard is removed.
         body = '{"event":"payment.captured"}'
+        forged = _hmac('', body)
         for secret in ('', None):
             self.assertRaises(
                 SignatureVerificationError,
                 self.client.utility.verify_webhook_signature,
-                body, 'any_signature', secret)
+                body, forged, secret)
 
     @responses.activate
     def test_payment_signature_empty_secret_fails_closed(self):
-        # If the SDK was set up with an empty key secret, verification must
-        # fail closed instead of accepting a signature forged with the empty
-        # key.
+        # SDK set up with an empty key secret. The signature is forged with the
+        # empty key, so without the guard verification would return True.
         client = razorpay.Client(auth=('key_id', ''))
+        msg = 'fake_order_id|fake_payment_id'
         parameters = {
             'razorpay_order_id': 'fake_order_id',
             'razorpay_payment_id': 'fake_payment_id',
-            'razorpay_signature': 'b2335e3b0801106b84a7faff035df56ecffde06918c9ddd1f0fafbb37a51cc89',
+            'razorpay_signature': _hmac('', msg),
         }
         self.assertRaises(
             SignatureVerificationError,
             client.utility.verify_payment_signature,
+            parameters)
+
+    @responses.activate
+    def test_payment_signature_none_secret_fails_closed(self):
+        # SDK set up with a None key secret. Before the fix, str(None) == 'None'
+        # was used as the HMAC key, so a signature forged with the literal key
+        # 'None' was accepted. This test forges with 'None' and must be rejected.
+        client = razorpay.Client(auth=('key_id', None))
+        msg = 'fake_order_id|fake_payment_id'
+        parameters = {
+            'razorpay_order_id': 'fake_order_id',
+            'razorpay_payment_id': 'fake_payment_id',
+            'razorpay_signature': _hmac('None', msg),
+        }
+        self.assertRaises(
+            SignatureVerificationError,
+            client.utility.verify_payment_signature,
+            parameters)
+
+    @responses.activate
+    def test_subscription_signature_empty_secret_fails_closed(self):
+        # Subscription verifier must also fail closed on an empty key secret,
+        # against a signature forged with the empty key.
+        client = razorpay.Client(auth=('key_id', ''))
+        msg = 'pay_x|sub_x'
+        parameters = {
+            'razorpay_subscription_id': 'sub_x',
+            'razorpay_payment_id': 'pay_x',
+            'razorpay_signature': _hmac('', msg),
+        }
+        self.assertRaises(
+            SignatureVerificationError,
+            client.utility.verify_subscription_payment_signature,
             parameters)
