@@ -30,11 +30,20 @@ class Utility(object):
             payment_link_status = str(parameters['payment_link_status'])
             razorpay_signature = str(parameters['razorpay_signature'])
         else:
-            return False
+            # Fail closed: a callback missing the signed fields cannot be
+            # verified. Raise (consistent with the rest of the SDK) instead of
+            # returning False, so a caller relying on the exception contract
+            # does not treat an unsigned callback as valid.
+            raise SignatureVerificationError(
+                'Payment Link Signature Verification Failed')
           
         msg = "{}|{}|{}|{}".format(payment_link_id, payment_link_reference_id, payment_link_status, payment_id)
         
-        secret = str(parameters['secret']) if 'secret' in parameters.keys() else str(self.client.auth[1])
+        # Always use the merchant's configured API secret as the HMAC key.
+        # The key must never be sourced from `parameters`, which is the
+        # attacker-controlled callback payload: a caller-supplied `secret`
+        # there would let an attacker choose the key and forge a signature.
+        secret = str(self.client.auth[1])
 
         return self.verify_signature(msg, razorpay_signature, secret)    
     
@@ -49,7 +58,11 @@ class Utility(object):
 
         msg = "{}|{}".format(payment_id, subscription_id)
 
-        secret = str(parameters['secret']) if 'secret' in parameters.keys() else str(self.client.auth[1])
+        # Always use the merchant's configured API secret as the HMAC key.
+        # The key must never be sourced from `parameters`, which is the
+        # attacker-controlled callback payload: a caller-supplied `secret`
+        # there would let an attacker choose the key and forge a signature.
+        secret = str(self.client.auth[1])
 
         return self.verify_signature(msg, razorpay_signature, secret)
     
