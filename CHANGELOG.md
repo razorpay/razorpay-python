@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file. The format 
 
 ## Unreleased
 
+## [2.0.2][2.0.2] - 2026-12-18
+fix: `verify_payment_link_signature` and `verify_subscription_payment_signature` now always use the merchant's API secret as the HMAC key; a `secret` field in the callback parameters is ignored
+fix: `verify_payment_link_signature` raises `SignatureVerificationError` for a callback missing its signed fields, instead of returning `False`
+fix: Signature verification fails closed when the secret is missing or empty
+
 ## [2.0.1][2.0.1] - 2026-03-09
 feat: Added Support for cancel token
 
@@ -157,7 +162,9 @@ Added Documents API (uploadAccountDoc(, fetchAccountDoc, uploadStakeholderDoc, f
 -   Payments: List, fetch and capture payments.
 -   Refunds: List, fetch and initiate refunds.
 
-[unreleased]: https://github.com/razorpay/razorpay-python/compare/2.0.0...HEAD
+[unreleased]: https://github.com/razorpay/razorpay-python/compare/v2.0.2...HEAD
+[2.0.2]: https://github.com/razorpay/razorpay-python/compare/v2.0.1...v2.0.2
+[2.0.1]: https://github.com/razorpay/razorpay-python/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/razorpay/razorpay-python/compare/1.5.0...2.0.0
 [1.5.0]: https://github.com/razorpay/razorpay-python/compare/1.4.2...1.5.0
 [1.4.2]: https://github.com/razorpay/razorpay-python/compare/1.4.1...1.4.2
