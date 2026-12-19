@@ -174,9 +174,9 @@ class Client:
         
         delay_seconds = self.initial_delay
         
-        # If retry is not enabled, set max attempts to 1
-        max_attempts = self.max_retries if self.retry_enabled else 1
-        
+        # Always make the initial request, even for non-positive retry counts.
+        max_attempts = max(1, self.max_retries) if self.retry_enabled else 1
+
         for attempt in range(max_attempts):
             try:
                 response = getattr(self.session, method)(url, auth=auth_to_use,
