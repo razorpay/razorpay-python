@@ -16,6 +16,17 @@ class TestClientZeroRetry(ClientTestCase):
         )
 
     @responses.activate
+    def test_negative_retries_performs_initial_request(self):
+        self.client.max_retries = -1
+        expected = {"id": self.payment_id, "status": "captured"}
+        responses.add(responses.GET, self.url, json=expected, status=200)
+
+        result = self.client.payment.fetch(self.payment_id)
+
+        self.assertEqual(len(responses.calls), 1)
+        self.assertEqual(result, expected)
+
+    @responses.activate
     def test_zero_retries_performs_initial_request(self):
         expected = {
             "id": self.payment_id,
@@ -83,8 +94,6 @@ class TestClientZeroRetry(ClientTestCase):
 
     @responses.activate
     def test_positive_retry_configuration_is_preserved(self):
-        from unittest.mock import patch
-
         self.client.max_retries = 3
 
         responses.add(
