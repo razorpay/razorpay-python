@@ -21,9 +21,10 @@ class Transfer(Resource):
             Dictionary of Transfer data
         """
         if 'payment_id' in data:
-            url = URL.V1 + "/payments/{}/transfers".format(data['payment_id'])
+            # copy so the caller's dictionary keeps its payment_id
+            data = dict(data)
+            url = URL.V1 + "/payments/{}/transfers".format(data.pop('payment_id'))
 
-            del data['payment_id']
             return self.get_url(url, data, **kwargs)
 
         return super(Transfer, self).all(data, **kwargs)
