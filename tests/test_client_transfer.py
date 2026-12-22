@@ -38,6 +38,20 @@ class TestClientTransfer(ClientTestCase):
             result)
 
     @responses.activate
+    def test_transfer_all_does_not_change_the_params(self):
+        result = mock_file('transfers_collection_with_payment_id')
+        url = "{}/dummy_payment/transfers".format(self.payment_url)
+        responses.add(responses.GET,
+                      url,
+                      status=200,
+                      body=json.dumps(result))
+        params = {'payment_id': 'dummy_payment'}
+
+        self.assertEqual(self.client.transfer.all(params), result)
+        self.assertEqual(self.client.transfer.all(params), result)
+        self.assertEqual(params, {'payment_id': 'dummy_payment'})
+
+    @responses.activate
     def test_transfer_fetch(self):
         result = mock_file('fake_transfer')
         url = '{}/{}'.format(self.base_url, 'fake_transfer_id')
