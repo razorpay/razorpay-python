@@ -3,6 +3,7 @@
 All notable changes to this project will be documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
+fix: a `204 No Content` response now returns an empty dict instead of the string `"{}"`, so every successful response can be treated as a dict
 
 ## [2.0.2][2.0.2] - 2026-12-18
 fix: `verify_payment_link_signature` and `verify_subscription_payment_signature` now always use the merchant's API secret as the HMAC key; a `secret` field in the callback parameters is ignored
