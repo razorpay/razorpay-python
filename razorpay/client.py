@@ -185,7 +185,7 @@ class Client:
                 
                 if ((response.status_code >= HTTP_STATUS_CODE.OK) and
                         (response.status_code < HTTP_STATUS_CODE.REDIRECT)):
-                    return json.dumps({}) if(response.status_code==204) else response.json()
+                    return {} if response.status_code == HTTP_STATUS_CODE.NO_CONTENT else response.json()
                 else:
                     msg = ""
                     code = ""
