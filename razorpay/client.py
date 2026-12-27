@@ -1,5 +1,6 @@
 import os
 import json
+import logging
 import requests
 import warnings
 import random
@@ -13,6 +14,8 @@ from . import resources, utility
 
 from .errors import (BadRequestError, GatewayError,
                      ServerError)
+
+logger = logging.getLogger(__name__)
 
 
 def capitalize_camel_case(string):
@@ -213,11 +216,17 @@ class Client:
                     # Cap the delay at max_delay
                     actual_delay = min(jittered_delay, self.max_delay)
                     
-                    print(f"ConnectionError: {e}. Retrying in {actual_delay:.2f} seconds... (Attempt {attempt + 1}/{max_attempts})")
+                    logger.warning(
+                        "ConnectionError: %s. Retrying in %.2f seconds... (Attempt %d/%d)",
+                        e, actual_delay, attempt + 1, max_attempts)
                     time.sleep(actual_delay)
                     delay_seconds *= 2  # Exponential backoff for next attempt
                 else:
-                    print(f"Connection failed." + (f" Max retries ({max_attempts}) exceeded." if self.retry_enabled else ""))
+                    if self.retry_enabled:
+                        logger.warning("Connection failed. Max retries (%d) exceeded.",
+                                       max_attempts)
+                    else:
+                        logger.warning("Connection failed.")
                     raise
             except requests.exceptions.Timeout as e:
                 if self.retry_enabled and attempt < max_attempts - 1:  # Don't sleep on the last attempt
@@ -227,15 +236,21 @@ class Client:
                     # Cap the delay at max_delay
                     actual_delay = min(jittered_delay, self.max_delay)
                     
-                    print(f"Timeout: {e}. Retrying in {actual_delay:.2f} seconds... (Attempt {attempt + 1}/{max_attempts})")
+                    logger.warning(
+                        "Timeout: %s. Retrying in %.2f seconds... (Attempt %d/%d)",
+                        e, actual_delay, attempt + 1, max_attempts)
                     time.sleep(actual_delay)
                     delay_seconds *= 2  # Exponential backoff for next attempt
                 else:
-                    print(f"Request timed out." + (f" Max retries ({max_attempts}) exceeded." if self.retry_enabled else ""))
+                    if self.retry_enabled:
+                        logger.warning("Request timed out. Max retries (%d) exceeded.",
+                                       max_attempts)
+                    else:
+                        logger.warning("Request timed out.")
                     raise
             except requests.exceptions.RequestException as e:
                 # For other request exceptions, don't retry
-                print(f"Request error occurred: {e}")
+                logger.warning("Request error occurred: %s", e)
                 raise
 
     def get(self, path, params, **options):
