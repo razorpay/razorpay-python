@@ -38,6 +38,19 @@ class TestClientTransfer(ClientTestCase):
             result)
 
     @responses.activate
+    def test_transfer_all_reuses_payment_filter(self):
+        params = {'payment_id': 'dummy_payment', 'count': 10}
+        url = "{}/dummy_payment/transfers?count=10".format(self.payment_url)
+        responses.add(responses.GET, url, json={'items': []},
+                      match_querystring=True)
+
+        self.client.transfer.all(params)
+        self.client.transfer.all(params)
+
+        self.assertEqual(params, {'payment_id': 'dummy_payment', 'count': 10})
+        self.assertEqual(len(responses.calls), 2)
+
+    @responses.activate
     def test_transfer_fetch(self):
         result = mock_file('fake_transfer')
         url = '{}/{}'.format(self.base_url, 'fake_transfer_id')
