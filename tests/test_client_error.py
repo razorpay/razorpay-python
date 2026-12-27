@@ -87,3 +87,38 @@ class TestClientError(ClientTestCase):
             ServerError,
             self.client.payment.all,
             {'count': count})
+
+    @responses.activate
+    def test_html_gateway_error_body(self):
+        url = '{}/{}'.format(self.base_url, self.payment_id)
+        responses.add(responses.GET, url, status=502,
+                      body='<html><body><h1>502 Bad Gateway</h1></body></html>',
+                      content_type='text/html')
+
+        with self.assertRaises(GatewayError) as error:
+            self.client.payment.fetch(self.payment_id)
+
+        self.assertIn('502', str(error.exception))
+
+    @responses.activate
+    def test_empty_gateway_timeout_body(self):
+        url = '{}/{}'.format(self.base_url, self.payment_id)
+        responses.add(responses.GET, url, status=504, body='',
+                      content_type='text/html')
+
+        with self.assertRaises(GatewayError) as error:
+            self.client.payment.fetch(self.payment_id)
+
+        self.assertIn('504', str(error.exception))
+
+    @responses.activate
+    def test_html_server_error_body(self):
+        url = '{}/{}'.format(self.base_url, self.payment_id)
+        responses.add(responses.GET, url, status=500,
+                      body='<html><body>Internal Server Error</body></html>',
+                      content_type='text/html')
+
+        with self.assertRaises(ServerError) as error:
+            self.client.payment.fetch(self.payment_id)
+
+        self.assertIn('500', str(error.exception))
