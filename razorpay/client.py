@@ -189,12 +189,27 @@ class Client:
                 else:
                     msg = ""
                     code = ""
-                    json_response = response.json()
-                    if 'error' in json_response:
-                        if 'description' in json_response['error']:
-                            msg = json_response['error']['description']
-                        if 'code' in json_response['error']:
-                            code = str(json_response['error']['code'])
+
+                    try:
+                        json_response = response.json()
+                    except ValueError:
+                        # A proxy or load balancer in front of the API can
+                        # answer with HTML or an empty body instead of the
+                        # usual JSON error envelope. That is not a client-side
+                        # bug, so fall back to the HTTP status code.
+                        json_response = {}
+
+                    if isinstance(json_response, dict) and 'error' in json_response:
+                        error = json_response['error']
+                        if isinstance(error, dict):
+                            if 'description' in error:
+                                msg = error['description']
+                            if 'code' in error:
+                                code = str(error['code'])
+
+                    if not msg:
+                        msg = "The Razorpay API returned HTTP {} for {}".format(
+                            response.status_code, path)
 
                     if str.upper(code) == ERROR_CODE.BAD_REQUEST_ERROR:
                         raise BadRequestError(msg)
@@ -202,6 +217,10 @@ class Client:
                         raise GatewayError(msg)
                     elif str.upper(code) == ERROR_CODE.SERVER_ERROR: # nosemgrep : python.lang.maintainability.useless-ifelse.useless-if-body
                         raise ServerError(msg)
+                    elif response.status_code in (HTTP_STATUS_CODE.BAD_GATEWAY,
+                                                  HTTP_STATUS_CODE.SERVICE_UNAVAILABLE,
+                                                  HTTP_STATUS_CODE.GATEWAY_TIMEOUT):
+                        raise GatewayError(msg)
                     else:
                         raise ServerError(msg)
                         
