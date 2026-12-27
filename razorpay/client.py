@@ -280,8 +280,18 @@ class Client:
             # if file is not exists in the dictionary
             data['file'] = ""
 
-        fileDict['file'] = data['file'] 
-        
+        upload = data['file']
+        if self.retry_enabled and self.max_retries > 1:
+            # Requests reads the stream when building each multipart body.
+            # Keep the bytes from the initial position for subsequent attempts.
+            if isinstance(upload, (tuple, list)) and len(upload) >= 2:
+                if hasattr(upload[1], 'read'):
+                    upload = (upload[0], upload[1].read()) + tuple(upload[2:])
+            elif hasattr(upload, 'read'):
+                filename = requests.utils.guess_filename(upload) or 'file'
+                upload = (filename, upload.read())
+        fileDict['file'] = upload
+
         # Create a dict of form fields 
         for fields in data:
           if(fields != 'file'):
