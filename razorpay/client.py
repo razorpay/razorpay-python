@@ -190,13 +190,15 @@ class Client:
                     msg = ""
                     code = ""
 
+                    parsed_error = True
                     try:
                         json_response = response.json()
                     except ValueError:
                         # A proxy or load balancer in front of the API can
                         # answer with HTML or an empty body instead of the
                         # usual JSON error envelope. That is not a client-side
-                        # bug, so fall back to the HTTP status code.
+                        # bug, so fall back to the HTTP status code below.
+                        parsed_error = False
                         json_response = {}
 
                     if isinstance(json_response, dict) and 'error' in json_response:
@@ -207,7 +209,7 @@ class Client:
                             if 'code' in error:
                                 code = str(error['code'])
 
-                    if not msg:
+                    if not parsed_error and not msg:
                         msg = "The Razorpay API returned HTTP {} for {}".format(
                             response.status_code, path)
 
@@ -217,9 +219,13 @@ class Client:
                         raise GatewayError(msg)
                     elif str.upper(code) == ERROR_CODE.SERVER_ERROR: # nosemgrep : python.lang.maintainability.useless-ifelse.useless-if-body
                         raise ServerError(msg)
-                    elif response.status_code in (HTTP_STATUS_CODE.BAD_GATEWAY,
-                                                  HTTP_STATUS_CODE.SERVICE_UNAVAILABLE,
-                                                  HTTP_STATUS_CODE.GATEWAY_TIMEOUT):
+                    elif not parsed_error and response.status_code in (
+                            HTTP_STATUS_CODE.BAD_GATEWAY,
+                            HTTP_STATUS_CODE.SERVICE_UNAVAILABLE,
+                            HTTP_STATUS_CODE.GATEWAY_TIMEOUT):
+                        # Only a body that is not a JSON error envelope falls back
+                        # to the status code: a JSON response keeps raising the
+                        # same exception type it always did.
                         raise GatewayError(msg)
                     else:
                         raise ServerError(msg)

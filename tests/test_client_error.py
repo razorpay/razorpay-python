@@ -122,3 +122,22 @@ class TestClientError(ClientTestCase):
             self.client.payment.fetch(self.payment_id)
 
         self.assertIn('500', str(error.exception))
+
+    @responses.activate
+    def test_json_error_body_keeps_its_exception_type(self):
+        # A JSON error envelope keeps raising the exception type it always did,
+        # even on a 502, so existing `except ServerError` handlers still catch it.
+        result = {
+            'error': {
+                'code': 'UNKNOWN_ERROR',
+                'description': 'No Description'
+            }
+        }
+
+        url = '{}/{}'.format(self.base_url, self.payment_id)
+        responses.add(responses.GET, url, status=502, body=json.dumps(result))
+
+        self.assertRaises(
+            ServerError,
+            self.client.payment.fetch,
+            self.payment_id)
