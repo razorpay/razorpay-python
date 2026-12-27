@@ -23,8 +23,9 @@ class Transfer(Resource):
         if 'payment_id' in data:
             url = URL.V1 + "/payments/{}/transfers".format(data['payment_id'])
 
-            del data['payment_id']
-            return self.get_url(url, data, **kwargs)
+            params = {key: value for key, value in data.items()
+                      if key != 'payment_id'}
+            return self.get_url(url, params, **kwargs)
 
         return super(Transfer, self).all(data, **kwargs)
 
