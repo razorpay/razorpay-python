@@ -90,6 +90,7 @@ class Client:
                                       self._get_app_details_ua())
 
         if 'headers' in options:
+            options['headers'] = options['headers'].copy()
             options['headers']['User-Agent'] = user_agent
         else:
             options['headers'] = {'User-Agent': user_agent}
@@ -297,6 +298,8 @@ class Client:
 
         if 'headers' not in options:
             options['headers'] = {}
+        else:
+            options['headers'] = options['headers'].copy()
 
         options['headers'].update({'Content-type': 'application/json'})
 
