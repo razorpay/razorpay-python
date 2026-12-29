@@ -209,7 +209,11 @@ class Client:
                             if 'code' in error:
                                 code = str(error['code'])
 
-                    if not parsed_error and not msg:
+                    if not msg:
+                        # No description came back: either the body is not the
+                        # usual JSON error envelope or it is a JSON object
+                        # without one. The status and path still tell the caller
+                        # what failed, where an empty message would not.
                         msg = "The Razorpay API returned HTTP {} for {}".format(
                             response.status_code, path)
 

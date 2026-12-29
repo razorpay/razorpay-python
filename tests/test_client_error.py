@@ -124,6 +124,19 @@ class TestClientError(ClientTestCase):
         self.assertIn('500', str(error.exception))
 
     @responses.activate
+    def test_json_body_without_description_keeps_the_status_message(self):
+        # A JSON body that carries no description used to raise with an empty
+        # message, which tells the caller nothing about what failed.
+        url = '{}/{}'.format(self.base_url, self.payment_id)
+        responses.add(responses.GET, url, status=500, body=json.dumps({}))
+
+        with self.assertRaises(ServerError) as error:
+            self.client.payment.fetch(self.payment_id)
+
+        self.assertIn('500', str(error.exception))
+        self.assertIn(self.payment_id, str(error.exception))
+
+    @responses.activate
     def test_json_error_body_keeps_its_exception_type(self):
         # A JSON error envelope keeps raising the exception type it always did,
         # even on a 502, so existing `except ServerError` handlers still catch it.
