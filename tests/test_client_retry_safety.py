@@ -1,0 +1,146 @@
+import io
+import json
+import unittest
+from contextlib import redirect_stdout
+
+import requests
+
+import razorpay
+
+
+class StubSession(object):
+    """Session stub that raises a given exception for the first N calls."""
+
+    def __init__(self, exc, fail_times=None, body=None):
+        self.exc = exc
+        self.fail_times = fail_times
+        self.body = body if body is not None else {"id": "fake_id"}
+        self.calls = []
+
+    def _respond(self, method, url, **kwargs):
+        self.calls.append((method, url))
+        if self.fail_times is None or len(self.calls) <= self.fail_times:
+            raise self.exc
+        response = requests.Response()
+        response.status_code = 200
+        response._content = json.dumps(self.body).encode()
+        response.headers["Content-Type"] = "application/json"
+        return response
+
+    def get(self, url, **kwargs):
+        return self._respond("get", url, **kwargs)
+
+    def post(self, url, **kwargs):
+        return self._respond("post", url, **kwargs)
+
+    def patch(self, url, **kwargs):
+        return self._respond("patch", url, **kwargs)
+
+    def put(self, url, **kwargs):
+        return self._respond("put", url, **kwargs)
+
+    def delete(self, url, **kwargs):
+        return self._respond("delete", url, **kwargs)
+
+
+def make_client(session, retry=True):
+    client = razorpay.Client(session=session, auth=("key_id", "key_secret"),
+                             initial_delay=0.001, max_delay=0.001, jitter=0)
+    client.enable_retry(retry)
+    return client
+
+
+class TestRetrySafety(unittest.TestCase):
+    """A request that may already have been processed must not be replayed.
+
+    A read timeout or a connection reset after the request was sent leaves the
+    outcome unknown: the API may have applied it. Replaying a POST or PATCH
+    then moves money twice. Only a connection that was never established
+    (ConnectTimeout) is safe to replay for every method.
+    """
+
+    def setUp(self):
+        self.max_retries = razorpay.Client.DEFAULTS["max_retries"]
+
+    def _call(self, fn):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            try:
+                return fn(), None
+            except Exception as exc:  # noqa: BLE001 - the exception is the assertion
+                return None, exc
+
+    def test_post_read_timeout_is_not_retried(self):
+        session = StubSession(requests.exceptions.ReadTimeout("read timed out"))
+        client = make_client(session)
+        result, exc = self._call(
+            lambda: client.payment.refund("pay_1", {"amount": 100}))
+        self.assertIsNone(result)
+        self.assertIsInstance(exc, requests.exceptions.ReadTimeout)
+        self.assertEqual(len(session.calls), 1)
+
+    def test_post_connection_reset_is_not_retried(self):
+        session = StubSession(requests.exceptions.ConnectionError("connection reset by peer"))
+        client = make_client(session)
+        result, exc = self._call(
+            lambda: client.payment.capture("pay_1", 100))
+        self.assertIsNone(result)
+        self.assertIsInstance(exc, requests.exceptions.ConnectionError)
+        self.assertEqual(len(session.calls), 1)
+
+    def test_patch_read_timeout_is_not_retried(self):
+        session = StubSession(requests.exceptions.ReadTimeout("read timed out"))
+        client = make_client(session)
+        result, exc = self._call(
+            lambda: client.order.edit("order_1", {"notes": {"a": "b"}}))
+        self.assertIsNone(result)
+        self.assertIsInstance(exc, requests.exceptions.ReadTimeout)
+        self.assertEqual(len(session.calls), 1)
+
+    def test_post_connect_timeout_is_retried(self):
+        session = StubSession(requests.exceptions.ConnectTimeout("connect timed out"))
+        client = make_client(session)
+        result, exc = self._call(
+            lambda: client.payment.refund("pay_1", {"amount": 100}))
+        self.assertIsNone(result)
+        self.assertIsInstance(exc, requests.exceptions.ConnectTimeout)
+        self.assertEqual(len(session.calls), self.max_retries)
+
+    def test_post_retries_after_connect_timeout_that_recovers(self):
+        session = StubSession(requests.exceptions.ConnectTimeout("connect timed out"),
+                              fail_times=1, body={"id": "rfnd_1"})
+        client = make_client(session)
+        result, exc = self._call(
+            lambda: client.payment.refund("pay_1", {"amount": 100}))
+        self.assertIsNone(exc)
+        self.assertEqual(result, {"id": "rfnd_1"})
+        self.assertEqual(len(session.calls), 2)
+
+    def test_get_read_timeout_is_still_retried(self):
+        session = StubSession(requests.exceptions.ReadTimeout("read timed out"))
+        client = make_client(session)
+        result, exc = self._call(lambda: client.payment.fetch("pay_1"))
+        self.assertIsNone(result)
+        self.assertIsInstance(exc, requests.exceptions.ReadTimeout)
+        self.assertEqual(len(session.calls), self.max_retries)
+
+    def test_delete_read_timeout_is_still_retried(self):
+        session = StubSession(requests.exceptions.ReadTimeout("read timed out"))
+        client = make_client(session)
+        result, exc = self._call(lambda: client.item.delete("item_1"))
+        self.assertIsNone(result)
+        self.assertIsInstance(exc, requests.exceptions.ReadTimeout)
+        self.assertEqual(len(session.calls), self.max_retries)
+
+    def test_post_read_timeout_with_retry_disabled_unchanged(self):
+        session = StubSession(requests.exceptions.ReadTimeout("read timed out"))
+        client = make_client(session, retry=False)
+        result, exc = self._call(
+            lambda: client.payment.refund("pay_1", {"amount": 100}))
+        self.assertIsNone(result)
+        self.assertIsInstance(exc, requests.exceptions.ReadTimeout)
+        self.assertEqual(len(session.calls), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

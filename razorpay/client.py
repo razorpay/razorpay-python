@@ -14,6 +14,11 @@ from . import resources, utility
 from .errors import (BadRequestError, GatewayError,
                      ServerError)
 
+# HTTP methods that can be replayed safely after a failure whose outcome is
+# unknown. Anything else (POST, PATCH) may already have been applied by the API
+# when the connection breaks after the request was sent.
+IDEMPOTENT_METHODS = ('get', 'head', 'options', 'put', 'delete')
+
 
 def capitalize_camel_case(string):
     return "".join(map(str.capitalize, string.split('_')))
@@ -147,6 +152,21 @@ class Client:
 
     def enable_retry(self, retry_enabled=False):
         self.retry_enabled = retry_enabled
+
+    def _retry_is_safe(self, method, exc):
+        """Whether a failed request can be replayed without risking a duplicate.
+
+        A connection that was never established (ConnectTimeout) means the
+        request never reached the API, so replaying it is safe for any method.
+        Any other failure after the request was sent - a read timeout, a
+        connection reset - leaves the outcome unknown: the API may have
+        processed the request and only the response was lost. Those are only
+        replayed for idempotent methods, so a refund, capture, order or payout
+        is never sent twice because the response timed out.
+        """
+        if str(method).lower() in IDEMPOTENT_METHODS:
+            return True
+        return isinstance(exc, requests.exceptions.ConnectTimeout)
         
     def request(self, method, path, **options):
         """
@@ -206,7 +226,8 @@ class Client:
                         raise ServerError(msg)
                         
             except requests.exceptions.ConnectionError as e:
-                if self.retry_enabled and attempt < max_attempts - 1:  # Don't sleep on the last attempt
+                if (self.retry_enabled and attempt < max_attempts - 1  # Don't sleep on the last attempt
+                        and self._retry_is_safe(method, e)):
                     # Apply exponential backoff with jitter
                     jitter_value = random.uniform(-self.jitter, self.jitter)
                     jittered_delay = delay_seconds * (1 + jitter_value)
@@ -220,7 +241,8 @@ class Client:
                     print(f"Connection failed." + (f" Max retries ({max_attempts}) exceeded." if self.retry_enabled else ""))
                     raise
             except requests.exceptions.Timeout as e:
-                if self.retry_enabled and attempt < max_attempts - 1:  # Don't sleep on the last attempt
+                if (self.retry_enabled and attempt < max_attempts - 1  # Don't sleep on the last attempt
+                        and self._retry_is_safe(method, e)):
                     # Apply exponential backoff with jitter
                     jitter_value = random.uniform(-self.jitter, self.jitter)
                     jittered_delay = delay_seconds * (1 + jitter_value)

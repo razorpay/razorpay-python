@@ -24,6 +24,13 @@ client = razorpay.Client(auth=("<YOUR_API_KEY>", "<YOUR_API_SECRET>"))
 client.enable_retry(True)  # Enable retry mechanism for failed API calls
 ```
 
+Retries only replay a request when replaying it cannot apply it twice. A
+connection that was never established (a connect timeout) is retried for every
+method. A failure that happens after the request was sent - a read timeout, a
+connection reset - leaves the outcome unknown, so it is retried only for
+idempotent methods; a payment capture, refund, order or payout POST is never
+re-sent because its response timed out.
+
 ## App Details
 
 After setting up client, you can set your app details before making any request
