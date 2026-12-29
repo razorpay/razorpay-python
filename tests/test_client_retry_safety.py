@@ -5,9 +5,15 @@ import unittest
 from contextlib import redirect_stdout
 
 import requests
-import urllib3
 
 import razorpay
+
+try:  # urllib3 2.x only: 1.26 raises NewConnectionError for a failed lookup
+    from urllib3.exceptions import MaxRetryError as _MaxRetryError
+    from urllib3.exceptions import NameResolutionError as _NameResolutionError
+except ImportError:  # pragma: no cover - urllib3 1.x on Python 3.6
+    _MaxRetryError = None
+    _NameResolutionError = None
 
 
 class StubSession(object):
@@ -118,6 +124,8 @@ class TestRetrySafety(unittest.TestCase):
         self.assertEqual(result, {"id": "rfnd_1"})
         self.assertEqual(len(session.calls), 2)
 
+    @unittest.skipIf(_NameResolutionError is None,
+                     "urllib3 1.x has no NameResolutionError")
     def test_post_dns_failure_is_retried(self):
         """urllib3 2.x reports a failed DNS lookup as NameResolutionError.
 
@@ -125,12 +133,31 @@ class TestRetrySafety(unittest.TestCase):
         exact class name misses it and a POST is not retried even though nothing
         was sent.
         """
-        cause = urllib3.exceptions.NameResolutionError(
+        cause = _NameResolutionError(
             "api.razorpay.com", None,
             socket.gaierror(-2, "Name or service not known"))
         exc = requests.exceptions.ConnectionError(
-            urllib3.exceptions.MaxRetryError(None, "/v1/payments", cause))
+            _MaxRetryError(None, "/v1/payments", cause))
         session = StubSession(exc)
+        client = make_client(session)
+        result, error = self._call(
+            lambda: client.payment.refund("pay_1", {"amount": 100}))
+        self.assertIsNone(result)
+        self.assertIsInstance(error, requests.exceptions.ConnectionError)
+        self.assertEqual(len(session.calls), self.max_retries)
+
+    def test_post_dns_failure_by_class_name_is_retried(self):
+        """The name check covers the subclass without needing urllib3 2.x.
+
+        This runs on every supported urllib3 version: the stand-in carries the
+        class name and nothing in its message, so only the MRO walk can match it.
+        """
+
+        class NameResolutionError(Exception):
+            """Stand-in for urllib3 2.x's NameResolutionError."""
+
+        session = StubSession(requests.exceptions.ConnectionError(
+            NameResolutionError("lookup failed")))
         client = make_client(session)
         result, error = self._call(
             lambda: client.payment.refund("pay_1", {"amount": 100}))
