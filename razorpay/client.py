@@ -61,6 +61,7 @@ class Client:
         self.retry_enabled = False
 
         self.app_details = []
+        self._installed_version = None
 
         # intializes each resource
         # injecting this client object into the constructor
@@ -97,6 +98,11 @@ class Client:
         return options
 
     def _get_version(self):
+        # Installed SDK metadata is stable for the lifetime of this client.
+        # Only cache successful lookups; missing metadata keeps the existing fallback.
+        if self._installed_version is not None:
+            return self._installed_version
+
         version = ""
         try: # nosemgrep : gitlab.bandit.B110
             # Try importlib.metadata first (modern approach)
@@ -109,6 +115,7 @@ class Client:
                 import pkg_resources
                 from pkg_resources import DistributionNotFound
                 version = pkg_resources.require("razorpay")[0].version
+            self._installed_version = version
         except (PackageNotFoundError, DistributionNotFound, NameError):  # pragma: no cover
             # PackageNotFoundError: importlib.metadata couldn't find the package
             # DistributionNotFound: pkg_resources couldn't find the package  
