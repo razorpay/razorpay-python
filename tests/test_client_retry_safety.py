@@ -1,9 +1,11 @@
 import io
 import json
+import socket
 import unittest
 from contextlib import redirect_stdout
 
 import requests
+import urllib3
 
 import razorpay
 
@@ -115,6 +117,38 @@ class TestRetrySafety(unittest.TestCase):
         self.assertIsNone(exc)
         self.assertEqual(result, {"id": "rfnd_1"})
         self.assertEqual(len(session.calls), 2)
+
+    def test_post_dns_failure_is_retried(self):
+        """urllib3 2.x reports a failed DNS lookup as NameResolutionError.
+
+        It subclasses NewConnectionError, so a name check that only looks at the
+        exact class name misses it and a POST is not retried even though nothing
+        was sent.
+        """
+        cause = urllib3.exceptions.NameResolutionError(
+            "api.razorpay.com", None,
+            socket.gaierror(-2, "Name or service not known"))
+        exc = requests.exceptions.ConnectionError(
+            urllib3.exceptions.MaxRetryError(None, "/v1/payments", cause))
+        session = StubSession(exc)
+        client = make_client(session)
+        result, error = self._call(
+            lambda: client.payment.refund("pay_1", {"amount": 100}))
+        self.assertIsNone(result)
+        self.assertIsInstance(error, requests.exceptions.ConnectionError)
+        self.assertEqual(len(session.calls), self.max_retries)
+
+    def test_post_dns_failure_message_only_is_retried(self):
+        """Older urllib3 carries the same failure only in the message text."""
+        exc = requests.exceptions.ConnectionError(
+            "Failed to establish a new connection: [Errno -2] Name or service not known")
+        session = StubSession(exc)
+        client = make_client(session)
+        result, error = self._call(
+            lambda: client.payment.refund("pay_1", {"amount": 100}))
+        self.assertIsNone(result)
+        self.assertIsInstance(error, requests.exceptions.ConnectionError)
+        self.assertEqual(len(session.calls), self.max_retries)
 
     def test_get_read_timeout_is_still_retried(self):
         session = StubSession(requests.exceptions.ReadTimeout("read timed out"))
