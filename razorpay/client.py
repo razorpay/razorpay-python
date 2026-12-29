@@ -166,7 +166,35 @@ class Client:
         """
         if str(method).lower() in IDEMPOTENT_METHODS:
             return True
-        return isinstance(exc, requests.exceptions.ConnectTimeout)
+        return self._connection_not_established(exc)
+
+    @staticmethod
+    def _connection_not_established(exc):
+        """Whether a failure proves the request never reached the API.
+
+        requests raises ConnectTimeout when the connect phase times out, and a
+        plain ConnectionError for a refused connection or a DNS failure - both
+        mean nothing was sent. A connection reset after the request went out
+        arrives as a different urllib3 error, which is not treated as safe.
+        """
+        if isinstance(exc, requests.exceptions.ConnectTimeout):
+            return True
+
+        seen = set()
+        pending = [exc]
+        while pending:
+            current = pending.pop()
+            if current is None or id(current) in seen:
+                continue
+            seen.add(id(current))
+            if type(current).__name__ == "NewConnectionError":
+                return True
+            if "Failed to establish a new connection" in str(current):
+                return True
+            pending.extend(list(getattr(current, "args", ()) or ()))
+            pending.append(getattr(current, "__cause__", None))
+            pending.append(getattr(current, "__context__", None))
+        return False
         
     def request(self, method, path, **options):
         """

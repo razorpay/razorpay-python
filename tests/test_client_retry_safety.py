@@ -141,6 +141,30 @@ class TestRetrySafety(unittest.TestCase):
         self.assertIsInstance(exc, requests.exceptions.ReadTimeout)
         self.assertEqual(len(session.calls), 1)
 
+    def test_post_refused_connection_is_retried(self):
+        # A refused connection or a DNS failure never reaches the API, so a
+        # POST is safe to replay. requests reports both as a plain
+        # ConnectionError wrapping urllib3's NewConnectionError.
+        session = StubSession(requests.exceptions.ConnectionError(
+            "HTTPConnectionPool(host='127.0.0.1', port=9): Max retries exceeded "
+            "(Caused by NewConnectionError(\"Failed to establish a new connection: "
+            "[Errno 111] Connection refused\"))"))
+        client = make_client(session)
+        result, exc = self._call(
+            lambda: client.payment.refund("pay_1", {"amount": 100}))
+        self.assertIsNone(result)
+        self.assertIsInstance(exc, requests.exceptions.ConnectionError)
+        self.assertEqual(len(session.calls), self.max_retries)
+
+    def test_post_connection_reset_is_still_not_retried(self):
+        session = StubSession(requests.exceptions.ConnectionError(
+            "('Connection aborted.', ConnectionResetError(104, 'Connection reset by peer'))"))
+        client = make_client(session)
+        result, exc = self._call(
+            lambda: client.payment.refund("pay_1", {"amount": 100}))
+        self.assertIsNone(result)
+        self.assertEqual(len(session.calls), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
