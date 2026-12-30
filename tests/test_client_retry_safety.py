@@ -147,10 +147,11 @@ class TestRetrySafety(unittest.TestCase):
         self.assertEqual(len(session.calls), self.max_retries)
 
     def test_post_dns_failure_by_class_name_is_retried(self):
-        """The name check covers the subclass without needing urllib3 2.x.
+        """An error whose own class is NameResolutionError is pre-send.
 
-        This runs on every supported urllib3 version: the stand-in carries the
-        class name and nothing in its message, so only the MRO walk can match it.
+        This runs on every supported urllib3 version without needing the 2.x
+        class: the stand-in carries that class name and a message with none of
+        the known markers, so only the class-name check can match it.
         """
 
         class NameResolutionError(Exception):
@@ -158,6 +159,29 @@ class TestRetrySafety(unittest.TestCase):
 
         session = StubSession(requests.exceptions.ConnectionError(
             NameResolutionError("lookup failed")))
+        client = make_client(session)
+        result, error = self._call(
+            lambda: client.payment.refund("pay_1", {"amount": 100}))
+        self.assertIsNone(result)
+        self.assertIsInstance(error, requests.exceptions.ConnectionError)
+        self.assertEqual(len(session.calls), self.max_retries)
+
+    def test_post_dns_failure_of_a_subclass_is_retried(self):
+        """A subclass of NameResolutionError matches through the MRO walk.
+
+        The concrete error's own class name is different, so an exact class-name
+        check would miss it; only walking the MRO finds the parent it inherits
+        from.
+        """
+
+        class NameResolutionError(Exception):
+            """Stand-in for urllib3 2.x's NameResolutionError."""
+
+        class ResolverFailed(NameResolutionError):
+            """Own name differs from the class the check looks for."""
+
+        session = StubSession(requests.exceptions.ConnectionError(
+            ResolverFailed("lookup failed")))
         client = make_client(session)
         result, error = self._call(
             lambda: client.payment.refund("pay_1", {"amount": 100}))
