@@ -14,6 +14,26 @@ from . import resources, utility
 from .errors import (BadRequestError, GatewayError,
                      ServerError)
 
+# HTTP methods that can be replayed safely after a failure whose outcome is
+# unknown. Anything else (POST, PATCH) may already have been applied by the API
+# when the connection breaks after the request was sent.
+IDEMPOTENT_METHODS = ('get', 'head', 'options', 'put', 'delete')
+
+# urllib3 errors that prove no request bytes were sent: NewConnectionError is a
+# refused connection, and NameResolutionError (urllib3 2.x) is a DNS lookup that
+# never resolved. urllib3 raises the latter as a subclass of the former, so the
+# check walks each object's MRO instead of comparing class names, which also
+# keeps older and newer urllib3 versions working.
+PRE_SEND_ERRORS = ('NewConnectionError', 'NameResolutionError')
+
+# The message forms the same failures take on older urllib3 versions, where the
+# exception class may be plain and only the text says what happened.
+PRE_SEND_MESSAGES = (
+    'Failed to establish a new connection',
+    'Failed to resolve',
+    'Name or service not known',
+)
+
 
 def capitalize_camel_case(string):
     return "".join(map(str.capitalize, string.split('_')))
@@ -147,6 +167,53 @@ class Client:
 
     def enable_retry(self, retry_enabled=False):
         self.retry_enabled = retry_enabled
+
+    def _retry_is_safe(self, method, exc):
+        """Whether a failed request can be replayed without risking a duplicate.
+
+        A connection that was never established (ConnectTimeout) means the
+        request never reached the API, so replaying it is safe for any method.
+        Any other failure after the request was sent - a read timeout, a
+        connection reset - leaves the outcome unknown: the API may have
+        processed the request and only the response was lost. Those are only
+        replayed for idempotent methods, so a refund, capture, order or payout
+        is never sent twice because the response timed out.
+        """
+        if str(method).lower() in IDEMPOTENT_METHODS:
+            return True
+        return self._connection_not_established(exc)
+
+    @staticmethod
+    def _connection_not_established(exc):
+        """Whether a failure proves the request never reached the API.
+
+        requests raises ConnectTimeout when the connect phase times out, and a
+        plain ConnectionError for a refused connection or a DNS failure - both
+        mean nothing was sent. urllib3 2.x reports a DNS failure as
+        NameResolutionError, a subclass of NewConnectionError, so both names are
+        matched. A connection reset after the request went out arrives as a
+        different urllib3 error, which is not treated as safe.
+        """
+        if isinstance(exc, requests.exceptions.ConnectTimeout):
+            return True
+
+        seen = set()
+        pending = [exc]
+        while pending:
+            current = pending.pop()
+            if current is None or id(current) in seen:
+                continue
+            seen.add(id(current))
+            if any(base.__name__ in PRE_SEND_ERRORS
+                   for base in type(current).__mro__):
+                return True
+            text = str(current)
+            if any(marker in text for marker in PRE_SEND_MESSAGES):
+                return True
+            pending.extend(list(getattr(current, "args", ()) or ()))
+            pending.append(getattr(current, "__cause__", None))
+            pending.append(getattr(current, "__context__", None))
+        return False
         
     def request(self, method, path, **options):
         """
@@ -206,7 +273,8 @@ class Client:
                         raise ServerError(msg)
                         
             except requests.exceptions.ConnectionError as e:
-                if self.retry_enabled and attempt < max_attempts - 1:  # Don't sleep on the last attempt
+                if (self.retry_enabled and attempt < max_attempts - 1  # Don't sleep on the last attempt
+                        and self._retry_is_safe(method, e)):
                     # Apply exponential backoff with jitter
                     jitter_value = random.uniform(-self.jitter, self.jitter)
                     jittered_delay = delay_seconds * (1 + jitter_value)
@@ -220,7 +288,8 @@ class Client:
                     print(f"Connection failed." + (f" Max retries ({max_attempts}) exceeded." if self.retry_enabled else ""))
                     raise
             except requests.exceptions.Timeout as e:
-                if self.retry_enabled and attempt < max_attempts - 1:  # Don't sleep on the last attempt
+                if (self.retry_enabled and attempt < max_attempts - 1  # Don't sleep on the last attempt
+                        and self._retry_is_safe(method, e)):
                     # Apply exponential backoff with jitter
                     jitter_value = random.uniform(-self.jitter, self.jitter)
                     jittered_delay = delay_seconds * (1 + jitter_value)
