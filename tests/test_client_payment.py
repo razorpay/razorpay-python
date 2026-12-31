@@ -249,3 +249,11 @@ class TestClientPayment(ClientTestCase):
                       match_querystring=True)
 
         self.assertEqual(self.client.payment.otpResend('dummy_id'), result)
+
+    @responses.activate
+    def test_fetch_payment_methods(self):
+        result = mock_file('payment_methods')
+        url = 'https://api.razorpay.com/v1/methods'
+        responses.add(responses.GET, url, status=200,
+                      body=json.dumps(result), match_querystring=True)
+        self.assertEqual(self.client.payment.fetchPaymentMethods(), result)
