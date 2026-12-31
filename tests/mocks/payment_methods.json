@@ -1,0 +1,14 @@
+{
+  "entity": "methods",
+  "card": [
+    {
+      "entity": "card",
+      "name": "HDFC Bank",
+      "network": "Visa",
+      "type": "debit"
+    }
+  ],
+  "wallet": [],
+  "netbanking": [],
+  "upi": []
+}

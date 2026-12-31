@@ -248,7 +248,7 @@ class Payment(Resource):
         Return:
           Payments dict
         """
-        url = "/{}".format('methods')
+        url = URL.V1 + "/methods"
         return self.get_url(url, {}, **kwargs)
     
     def otpGenerate(self, payment_id, data={}, **kwargs):
